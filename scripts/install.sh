@@ -124,20 +124,23 @@ done
 
 # 3. Derleme
 # Genel iOS hedefi telefonu beklemez (kilitli iPhone'da geliştirici hizmetleri açılmadığı için cihaz hedefi zaman
-# aşımına uğruyordu). Takımın profili kayıtlı bütün cihazları içerir; yeni bir iPhone henüz kayıtlı değilse cihaz
-# hedefiyle bir kez daha derlenip kaydedilir (bunun için iPhone'un kilidi açık olmalı).
+# aşımına uğruyordu). Takımın profili kayıtlı bütün cihazları içerir; iPhone kayıtlı değilse cihaz hedefiyle bir kez
+# daha derlenip kaydedilir (bunun için iPhone'un kilidi açık olmalı). İmza bir kez dolunca Apple takımın cihaz
+# listesini de boşaltabiliyor; o zaman genel derleme hiç profil alamaz ve doğrudan bu kayda geçilir.
 APP="$BUILD_DIR/Build/Products/$CONFIGURATION-iphoneos/BirikimDefteri.app"
 build() {
     xcodebuild -project BirikimDefteri.xcodeproj -scheme "$SCHEME" -configuration "$CONFIGURATION" \
         -destination "$1" -derivedDataPath "$BUILD_DIR" -allowProvisioningUpdates ${2:+"$2"} \
         DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic build >"$LOG" 2>&1 && return 0
+    # Takımda kayıtlı cihaz yok: çağıran, iPhone'u kaydederek yeniden derler.
+    [[ "$1" == generic/* ]] && grep -q "has no devices" "$LOG" && return 1
     grep -E "error:" "$LOG" | sort -u | head -20 >&2 || true
     grep -q "No Accounts" "$LOG" && fail_with "$EXIT_NO_ACCOUNT" "$NO_ACCOUNT_HELP"
     # İmza anahtarına o an erişilemedi (Mac'in ekranı kilitliyken olabiliyor); bir sonraki denemede geçer.
     grep -q "errSecInternalComponent" "$LOG" \
         && fail_with "$EXIT_MAC_BUSY" "İmza anahtarına erişilemedi (Mac'in ekranı kilitli olabilir); sonra yeniden denenecek."
     grep -q -E "needs to be unlocked|Timed out waiting for all destinations" "$LOG" \
-        && fail_with "$EXIT_UNREACHABLE" "$DEVICE_NAME bu Mac'te ilk kez kullanılıyor; kaydetmek için kilidini açıp yeniden deneyin."
+        && fail_with "$EXIT_UNREACHABLE" "$DEVICE_NAME imza profiline eklenmeli; bunun için kilidini açıp yeniden deneyin."
     fail "Derleme başarısız. Ayrıntılar: $LOG"
 }
 profile_has_device() {
@@ -145,8 +148,9 @@ profile_has_device() {
     [[ "$profile" == *"<string>$DEVICE_UDID</string>"* ]]
 }
 step "Derleniyor ($CONFIGURATION)"
-build "generic/platform=iOS"
-if ! profile_has_device; then
+team_has_devices=1
+build "generic/platform=iOS" || team_has_devices=0
+if (( ! team_has_devices )) || ! profile_has_device; then
     step "$DEVICE_NAME imza profiline ekleniyor"
     build "id=$DEVICE_UDID" -allowProvisioningDeviceRegistration
 fi

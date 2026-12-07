@@ -36,5 +36,6 @@ sys.exit(0 if any(isinstance(value, list) and value for value in lists.values())
 }
 
 NO_ACCOUNT_HELP="Xcode'da oturum açık bir Apple hesabı yok; Apple yeni 7 günlük imza vermiyor.
-  Xcode > Settings (Ayarlar) > Apple Accounts > + ile Apple hesabınızla yeniden giriş yapın,
-  sonra ./scripts/install.sh komutunu çalıştırın. Uygulamadaki veriler silinmez."
+  Xcode > Settings (Ayarlar) > Apple Accounts'ta hesap listede görünüyorsa üstüne tıklayıp Sign In…'e,
+  görünmüyorsa + düğmesine basarak Apple hesabınızla yeniden giriş yapın; sonra ./scripts/install.sh
+  komutunu çalıştırın. Uygulamadaki veriler silinmez."

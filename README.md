@@ -93,7 +93,7 @@
 | Networking | `URLSession`: public price sources and, when signed in, Google sign-in and Firestore |
 | Sync | Firestore REST API and Google sign-in (OAuth with PKCE in `ASWebAuthenticationSession`, Firebase Auth REST); no Firebase SDK on the phone |
 | Web | Plain JavaScript modules, Firebase JS SDK (Auth, Firestore with offline cache), GitHub Pages; no build step |
-| Tests | Swift Testing: 64 tests in 21 suites |
+| Tests | Swift Testing: 65 tests in 21 suites |
 | Tooling | Hand-written Xcode project (file-system synchronized groups), `xcodebuild`, `devicectl`, launchd |
 | Dependencies | None. No third-party packages. |
 
@@ -198,7 +198,9 @@ Each run:
 - reinstalls the app over Wi-Fi or cable once the signature has less than 5 days left, retrying every hour until it succeeds (the Mac must be awake; a MacBook asleep or an iPhone asleep on Wi-Fi misses that hour). The build does not wait for the iPhone (generic iOS destination) and the install also works while the iPhone is locked. With more than 2 days left it installs only while the iPhone is locked, so an open app is never closed,
 - stays silent when everything works. If something stands in the way it names the cause in a Mac notification: Xcode signed out of your Apple account, iPhone unreachable, or a build error. If Xcode is signed out it warns days before the signature runs out, because a new free signature needs that account. Each warning repeats at most every few hours, and a later success is reported once.
 
-As a last resort the app itself reads its signature's expiry from its own profile: if it has not been renewed, it shows a notification 24 hours before expiry and a warning on the summary screen for the last 48 hours.
+If the signature has run out once, Apple may also drop the iPhone from the team's device list; the script then registers it again with a build aimed at the iPhone itself, which needs the iPhone unlocked.
+
+As a last resort the app itself reads its signature's expiry from its own profile. The Mac normally renews 4–5 days ahead, so if less than 72 hours are left the renewal is overdue: the app shows a notification and a warning on the summary screen that point to the most likely cause, Xcode signed out of the Apple account. If the Mac renewed but the app has not been opened since, the old notification can still arrive; opening the app clears it.
 
 Each install fetches fresh 7-day profiles for the app and its widget and keeps the app's data. Free accounts cannot use App Groups, so the app and the widget share prices through a keychain access group (`*.entitlements`). The iPhone only needs to be on the same network as the Mac. The log is at `~/Library/Logs/BirikimDefteri/auto-install.log`; remove the job with `--disable`.
 
@@ -309,7 +311,7 @@ Other Debug-only launch arguments: `-startTab prices` (or `records`, `debts`, `s
 | Ağ | `URLSession`: herkese açık fiyat kaynakları; giriş yapıldıysa Google girişi ve Firestore |
 | Eşitleme | Firestore REST API ve Google girişi (`ASWebAuthenticationSession` içinde PKCE'li OAuth, Firebase Auth REST); telefonda Firebase SDK'sı yok |
 | Web | Düz JavaScript modülleri, Firebase JS SDK (Auth, çevrimdışı önbellekli Firestore), GitHub Pages; derleme adımı yok |
-| Test | Swift Testing: 64 test, 21 grup |
+| Test | Swift Testing: 65 test, 21 grup |
 | Araçlar | Elle yazılmış Xcode projesi (dosya sistemiyle eşitlenen gruplar), `xcodebuild`, `devicectl`, launchd |
 | Bağımlılık | Yok. Üçüncü taraf paket kullanılmıyor. |
 
@@ -414,7 +416,9 @@ Görev her çalıştığında:
 - imzanın bitmesine 5 günden az kaldığında uygulamayı kablosuz ya da kabloyla yeniden yükler; başarılı olana kadar saatte bir dener (Mac uyanık olmalı; uykudaki MacBook ya da Wi-Fi'de uyuyan iPhone o saati kaçırır). Derleme iPhone'u beklemez (genel iOS hedefi), yükleme iPhone kilitliyken de çalışır. 2 günden fazla süre varken yalnızca iPhone kilitliyken yükler; böylece açık uygulama hiç kapanmaz,
 - her şey yolundaysa sessiz kalır. Bir engel varsa sebebini Mac bildirimiyle söyler: Xcode'daki Apple hesabı çıkış yapmış, iPhone'a ulaşılamıyor ya da derleme hatası. Xcode'da hesap yoksa imza dolmadan günler önce uyarır, çünkü yeni ücretsiz imza o hesapla alınır. Aynı uyarı birkaç saatte bir tekrarlanır; sorun sonradan çözülürse bir kez haber verir.
 
-Son çare olarak uygulama, imzasının bitiş tarihini kendi profilinden okur: yenilenmediyse dolmasına 24 saat kala bildirim gösterir, son 48 saatte de Özet'te uyarır.
+İmza bir kez dolduysa Apple iPhone'u takımın cihaz listesinden de çıkarabiliyor; betik o zaman iPhone'u, doğrudan ona yönelik bir derlemeyle yeniden kaydeder. Bunun için iPhone'un kilidi açık olmalı.
+
+Son çare olarak uygulama, imzasının bitiş tarihini kendi profilinden okur. Mac normalde 4-5 gün önceden yenilediği için 72 saatten az kaldıysa yenileme gecikmiş demektir: uygulama bildirim gösterir ve Özet'te uyarır; ikisi de en olası sebebi, Xcode'daki Apple hesabının çıkış yaptığını söyler. Mac yenilediği hâlde uygulama o zamandan beri açılmadıysa eski bildirim yine gelebilir; uygulamayı açmak onu temizler.
 
 Yükleme her seferinde uygulama ve widget için yeni 7 günlük profiller alır; veriler silinmez. Ücretsiz hesap App Group'a izin vermediği için uygulama ile widget fiyatları ortak bir Anahtar Zinciri grubunda paylaşır (`*.entitlements`). Telefonun Mac ile aynı ağda olması yeterli. Kayıt `~/Library/Logs/BirikimDefteri/auto-install.log` dosyasında; kaldırmak için `--disable`.
 

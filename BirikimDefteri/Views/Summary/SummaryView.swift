@@ -281,16 +281,17 @@ private struct Metric<Content: View>: View {
     }
 }
 
-/// Mac imzayı bir sebeple yenileyemediyse son 48 saatte görünür; yenilenince kendiliğinden kalkar.
+/// Mac imzayı zamanında yenileyemediyse son 72 saatte görünür; yenilenince kendiliğinden kalkar.
 private struct SigningExpiryBanner: View {
     let expiry: Date
 
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Uygulamanın imzası \(expiry.formatted(Self.style)) doluyor")
+                Text("Mac imzayı yenileyemedi: \(SigningReminder.expiryText(expiry)) doluyor")
                     .foregroundStyle(.primary)
-                Text("Mac açıkken iPhone'u aynı Wi-Fi'de tutun; Mac yenileyince bu uyarı kalkar. Süre dolsa da veriler silinmez.")
+                Text("Mac'te Xcode > Ayarlar > Apple Accounts'ta hesabınıza girin (Sign In…). Mac açık, iPhone aynı "
+                    + "Wi-Fi'de olsun; Mac yenileyince bu uyarı kalkar. Süre dolsa da veriler silinmez.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -299,9 +300,6 @@ private struct SigningExpiryBanner: View {
                 .foregroundStyle(.orange)
         }
     }
-
-    private static let style = Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "tr_TR"))
-        .weekday(.wide)
 }
 
 private struct MissingPriceBanner: View {

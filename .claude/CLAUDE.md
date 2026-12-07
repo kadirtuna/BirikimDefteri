@@ -106,7 +106,12 @@ Debug derlemede açılış argümanları: `-demoData` (örnek veri, verinin yeri
   (telefonu beklemez), yükleme kilitli iPhone'a da yapılır; 48 saatten fazla süre varken yalnızca iPhone kilitliyken
   yükler (`ONLY_WHEN_LOCKED`, çıkış 5). Çıkış kodları: 3 hesap yok, 4 ulaşılamadı, 5 kullanımda, 6 imza anahtarına o an
   erişilemedi (`errSecInternalComponent`, Mac ekranı kilitliyken). Yolundaysa bildirim göstermez. Uygulama kendi
-  profilinden bitiş tarihini okur (`SigningReminder`): 24 saat kala bildirim, son 48 saatte Özet'te uyarı.
+  profilinden bitiş tarihini okur (`SigningReminder`): 72 saatten az kaldıysa yenileme gecikmiş sayılır (gerçek
+  yenilemeler 98–123 saat kala oldu), bildirim ve Özet'te uyarı; `RENEW_BEFORE_HOURS` değişirse bunu da gözden geçir.
+  İmza dolunca Apple takımın cihaz listesini boşaltabiliyor ("has no devices"); `install.sh` o zaman cihaz hedefiyle
+  `-allowProvisioningDeviceRegistration` derler (iPhone'un kilidi açık olmalı).
+  Xcode Apple Accounts'ta hesap listede görünüp "Sign In…" düğmesi taşıyabilir: oturum düşmüştür, `xcode_account_state`
+  1 döner. Disk doluyken yapılan giriş kaydedilmeyebilir.
   Süresi dolmadan yeniden yükleme iPhone'daki "Güven" onayını sıfırlamaz; yalnızca süre dolunca sıfırlanır.
   Xcode'da Apple hesabı çıkış yaparsa imza yenilenemez (`install.sh` 3 ile çıkar). İmza bir kez dolarsa iPhone
   geliştiriciye güveni sıfırlar: Ayarlar > Genel > VPN ve Aygıt Yönetimi'nden yeniden "Güven" gerekir.

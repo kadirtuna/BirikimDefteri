@@ -1098,4 +1098,17 @@ struct SigningReminderTests {
         #expect(SigningReminder.expirationDate(fromProvision: data) == expected)
         #expect(SigningReminder.expirationDate(fromProvision: Data([0x30, 0x82])) == nil)
     }
+
+    @Test("Uyarı, Mac'in olağan yenileme penceresinden sonra, dolmaya 72 saatten az kalınca çıkar")
+    func warnsOnlyWhenRenewalIsOverdue() {
+        let now = Date(timeIntervalSince1970: 1_795_000_000)
+        let hours = { (value: Double) in now.addingTimeInterval(value * 3600) }
+        // Mac genelde 98–123 saat kala yeniler; o aralıkta uyarı çıkmamalı.
+        #expect(!SigningReminder.isRenewalOverdue(expiry: hours(98), now: now))
+        #expect(!SigningReminder.isRenewalOverdue(expiry: hours(73), now: now))
+        #expect(SigningReminder.isRenewalOverdue(expiry: hours(71), now: now))
+        #expect(SigningReminder.isRenewalOverdue(expiry: hours(1), now: now))
+        // Süresi dolmuş derleme zaten açılmaz; uyarı da gösterilmez.
+        #expect(!SigningReminder.isRenewalOverdue(expiry: hours(-1), now: now))
+    }
 }

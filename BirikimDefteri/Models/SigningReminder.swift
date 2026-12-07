@@ -2,15 +2,17 @@ import Foundation
 import UserNotifications
 
 /// Ücretsiz Apple hesabıyla imza 7 gün geçerlidir; Mac'teki görev (`scripts/auto-install.sh`) süresi dolmadan yeniler.
-/// Yenileme bir sebeple hiç olamazsa son çare olarak imzanın dolmasına 24 saat kala bildirim gösterir ve Özet'te uyarır.
+/// Yenileme gecikirse (çoğunlukla Xcode'daki Apple hesabı çıkış yaptığı için) imzanın dolmasına 72 saat kala bildirim
+/// gösterir ve Özet'te uyarır; düzeltmek için üç gün kalır.
 /// Bitiş tarihi uygulamanın kendi profilinden okunur (`embedded.mobileprovision`); simülatörde profil olmadığı için kapalıdır.
 @MainActor
 enum SigningReminder {
     static let identifier = "imza-suresi"
-    /// Özet'teki uyarının görüneceği süre.
-    static let bannerLead: TimeInterval = 48 * 3600
-    /// Bildirimin imza dolmadan ne kadar önce geleceği.
-    static let notificationLead: TimeInterval = 24 * 3600
+
+    /// Mac imzayı dolmasına 120 saat kala (`RENEW_BEFORE_HOURS`) yenilemeye başlar; gerçek yenilemeler 98–123 saat
+    /// kala oldu. 72 saatten az kaldıysa yenileme gecikmiş demektir: Özet uyarır, bildirim gelir.
+    /// `auto-install.sh`'deki süre kısalırsa bunun da altında kalmalı, yoksa her hafta yersiz uyarı çıkar.
+    nonisolated static let warningLead: TimeInterval = 72 * 3600
 
     /// Bu derlemenin imzasının bitiş tarihi.
     static let expirationDate: Date? = {
@@ -35,19 +37,30 @@ enum SigningReminder {
         return object?["ExpirationDate"] as? Date
     }
 
-    /// İmza yakında doluyorsa bitiş tarihi (Özet'teki uyarı için).
+    /// Mac'in yenilemesi gecikti mi: imza henüz dolmamış ama 72 saatten az kalmış.
+    nonisolated static func isRenewalOverdue(expiry: Date, now: Date) -> Bool {
+        expiry > now && expiry.timeIntervalSince(now) < warningLead
+    }
+
+    /// Yenileme gecikmişse bitiş tarihi (Özet'teki uyarı için).
     static func expiringSoon(now: Date = .now) -> Date? {
-        guard let expiry = expirationDate, expiry > now, expiry.timeIntervalSince(now) < bannerLead else { return nil }
+        guard let expiry = expirationDate, isRenewalOverdue(expiry: expiry, now: now) else { return nil }
         return expiry
     }
 
+    /// Bitiş zamanı uyarılarda "Perşembe 16:29" biçiminde yazılır.
+    static func expiryText(_ expiry: Date) -> String {
+        expiry.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "tr_TR")).weekday(.wide))
+    }
+
     /// Bekleyen uyarıyı bu derlemenin bitiş tarihine göre yeniden kurar. Uygulama her öne geldiğinde çağrılır;
-    /// Mac imzayı yenileyip uygulama açılınca eski uyarı silinir.
+    /// Mac imzayı yenileyip uygulama açılınca eski uyarı silinir. Mac yeniledikten sonra uygulama hiç açılmadıysa
+    /// eski uyarı yine gelebilir; metni bu yüzden "uygulamayı açıp bakın" der.
     static func refresh() async {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [identifier])
         guard let expiry = expirationDate else { return }
-        let fireIn = expiry.timeIntervalSinceNow - notificationLead
+        let fireIn = expiry.timeIntervalSinceNow - warningLead
         guard fireIn > 60 else { return }
 
         var status = await center.notificationSettings().authorizationStatus
@@ -58,9 +71,9 @@ enum SigningReminder {
         guard status == .authorized || status == .provisional else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "Uygulamanın imzası yarın doluyor"
-        content.body = "Mac yenileyemezse Birikim Defteri yarın bu saatten sonra açılmaz. Mac'i açık, iPhone'u aynı Wi-Fi'de "
-            + "tutun. İmza bu arada yenilendiyse bu uyarıyı yok sayın."
+        content.title = "Mac imzayı yenileyemedi"
+        content.body = "Birikim Defteri'nin imzası \(expiryText(expiry)) doluyor. Mac'te Xcode > Ayarlar > Apple Accounts'ta "
+            + "hesabınıza girin (Sign In…). Uygulamayı açın: Özet'te uyarı yoksa imza bu arada yenilenmiştir."
         content.sound = .default
         try? await center.add(UNNotificationRequest(
             identifier: identifier, content: content,

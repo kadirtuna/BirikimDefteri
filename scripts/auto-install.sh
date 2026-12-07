@@ -163,7 +163,7 @@ account_state=0
 xcode_account_state || account_state=$?
 if (( account_state == 1 )); then
     echo "Xcode'da Apple hesabı yok. $expiry_note"
-    notify_every account 12 "Xcode'da Apple hesabınız çıkış yapmış; imza yenilenemez. $expiry_note Xcode > Ayarlar > Apple Accounts'tan giriş yapın."
+    notify_every account 12 "Xcode'da Apple hesabınız çıkış yapmış; imza yenilenemez. $expiry_note Xcode > Ayarlar > Apple Accounts'ta hesabınıza tıklayıp Sign In… ile (hesap yoksa + ile) giriş yapın."
 fi
 
 if [[ "${1:-}" != "--force" && -n "$hours_left" ]] && (( hours_left > RENEW_BEFORE_HOURS )); then
