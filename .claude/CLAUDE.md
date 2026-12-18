@@ -105,9 +105,12 @@ Debug derlemede açılış argümanları: `-demoData` (örnek veri, verinin yeri
   İmza yenileme (`auto-install.sh`, saatte bir, Mac uyanıkken): son 5 günde dener; derleme genel iOS hedefiyle
   (telefonu beklemez), yükleme kilitli iPhone'a da yapılır; 48 saatten fazla süre varken yalnızca iPhone kilitliyken
   yükler (`ONLY_WHEN_LOCKED`, çıkış 5). Çıkış kodları: 3 hesap yok, 4 ulaşılamadı, 5 kullanımda, 6 imza anahtarına o an
-  erişilemedi (`errSecInternalComponent`, Mac ekranı kilitliyken). Yolundaysa bildirim göstermez. Uygulama kendi
-  profilinden bitiş tarihini okur (`SigningReminder`): 72 saatten az kaldıysa yenileme gecikmiş sayılır (gerçek
-  yenilemeler 98–123 saat kala oldu), bildirim ve Özet'te uyarı; `RENEW_BEFORE_HOURS` değişirse bunu da gözden geçir.
+  erişilemedi (`errSecInternalComponent`, Mac ekranı kilitliyken). Bildirim yalnızca yenileme zamanı gelip yenileme
+  yapılamazsa, Mac'te ve günde en çok bir kez; yedek uyarısı yalnızca yedekler 7 gün okunamazsa (`build/last-backup-check`).
+  Uygulama kendi profilinden bitiş tarihini okur (`SigningReminder`): 72 saatten az kaldıysa yenileme gecikmiş sayılır
+  (gerçek yenilemeler 98–123 saat kala oldu) ve yalnızca Özet'te uyarır; `RENEW_BEFORE_HOURS` değişirse gözden geçir.
+  Telefonda zamanlanmış imza bildirimi yok: Mac yeniledikten sonra eski derlemenin bildirimi yersiz geliyordu.
+  Xcode'un Apple hesabı oturumu 16 ve 7,5 gün sonra düştü (29.11, 14.12); düşüş bir derleme denemesinde fark ediliyor.
   İmza dolunca Apple takımın cihaz listesini boşaltabiliyor ("has no devices"); `install.sh` o zaman cihaz hedefiyle
   `-allowProvisioningDeviceRegistration` derler (iPhone'un kilidi açık olmalı).
   Xcode Apple Accounts'ta hesap listede görünüp "Sign In…" düğmesi taşıyabilir: oturum düşmüştür, `xcode_account_state`

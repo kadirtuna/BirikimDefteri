@@ -4,9 +4,9 @@
 # 2. İmzanın bitmesine 5 günden az kaldıysa uygulamayı iPhone'a yeniden yükler (başlatmaz). Derleme telefona
 #    bakmaz, yükleme kilitli telefona da yapılır. 2 günden fazla süre varken yalnızca telefon kilitliyken yükler
 #    (yükleme açık uygulamayı kapatır). iPhone uykudayken Wi-Fi'den yanıt vermeyebilir; saatlik deneme bu yüzden.
-# 3. Xcode'daki Apple hesabı çıkış yapmışsa imza dolmadan önce uyarır.
-# Her şey yolundaysa hiçbir bildirim göstermez. Sorun varsa sebebi söyler, aynı uyarıyı birkaç saatte bir
-# tekrarlar; sorun sonradan kendiliğinden çözülürse bunu da bir kez haber verir.
+# 3. Yalnızca yenileme zamanı gelip yenileme yapılamadığında bildirim gösterir (ör. Xcode'daki Apple hesabının
+#    oturumu kapanmış); sebebini ve ne yapılacağını söyler, aynı uyarıyı günde en çok bir kez tekrarlar.
+# Her şey yolundaysa hiçbir bildirim göstermez; sorun sonradan çözülürse bunu bir kez haber verir.
 # iPhone kabloyla bağlı ya da Mac ile aynı ağda olmalı.
 #
 #   ./scripts/auto-install.sh             Şimdi kontrol et, gerekirse yükle
@@ -37,6 +37,7 @@ else
 fi
 KEEP_BACKUPS=90
 STALE_BACKUP_DAYS=7
+LAST_BACKUP_CHECK="build/last-backup-check"   # telefondaki yedeklerin en son eksiksiz okunduğu an
 
 notify() {
     osascript -e "display notification \"$1\" with title \"Birikim Defteri\"" >/dev/null 2>&1 || true
@@ -122,12 +123,12 @@ import json, sys
 try:
     files = json.load(open(sys.argv[1]))["result"]["files"]
 except Exception:
-    files = []
+    sys.exit(1)
 for f in files:
     name = f.get("name", "")
     if name.startswith("BirikimDefteri-") and name.endswith(".json"):
         print(name)
-' "$listing")"
+' "$listing")" || { rm -f "$listing"; echo "Yedek: telefondaki dosya listesi okunamadı."; return 1; }
     rm -f "$listing"
     while IFS= read -r name; do
         [[ -n "$name" && ! -f "$BACKUP_DIR/$name" ]] || continue
@@ -139,12 +140,19 @@ for f in files:
     ls -1 "$BACKUP_DIR" 2>/dev/null | grep -E '^BirikimDefteri-.*\.json$' | sort -r | tail -n +$((KEEP_BACKUPS + 1)) \
         | while IFS= read -r old; do rm -f "$BACKUP_DIR/$old"; done
     echo "Yedek: $copied yeni dosya → $BACKUP_DIR"
+    date +%s >"$LAST_BACKUP_CHECK"
 }
 
-pull_backups || true
-newest="$(ls -1t "$BACKUP_DIR"/BirikimDefteri-*.json 2>/dev/null | head -1)"
-if [[ -n "$newest" ]] && (( ($(date +%s) - $(stat -f %m "$newest")) / 86400 >= STALE_BACKUP_DAYS )); then
-    notify_every backup 24 "Son yedek $STALE_BACKUP_DAYS günden eski. iPhone'u Mac ile aynı Wi-Fi'de açık bırakın."
+# Uygulama kullanılmadıysa yeni yedek de yazılmaz; bu bir sorun değil. Uyarı yalnızca telefondaki yedekler
+# günlerdir hiç okunamadıysa çıkar.
+if pull_backups; then
+    rm -f "$NOTIFY_STATE/backup"
+else
+    last_check="$(cat "$LAST_BACKUP_CHECK" 2>/dev/null)"
+    [[ -n "$last_check" ]] || { date +%s >"$LAST_BACKUP_CHECK"; last_check="$(date +%s)"; }
+    if (( ($(date +%s) - last_check) / 86400 >= STALE_BACKUP_DAYS )); then
+        notify_every backup 24 "$STALE_BACKUP_DAYS gündür iPhone'daki yedekler alınamadı. iPhone'u Mac ile aynı Wi-Fi'de bırakın ya da kabloyla bağlayın."
+    fi
 fi
 
 expiry_epoch="$(to_epoch "$(cat "$STATE" 2>/dev/null)")"
@@ -158,13 +166,10 @@ else
     expiry_note=""
 fi
 
-# Hesap çıkış yapmışsa yenileme zamanı gelmeden uyar; düzeltmek için günler kalsın.
+# Yalnızca kayda geçer; bildirim, yenileme zamanı gelip yenileme bu yüzden yapılamazsa gösterilir.
 account_state=0
 xcode_account_state || account_state=$?
-if (( account_state == 1 )); then
-    echo "Xcode'da Apple hesabı yok. $expiry_note"
-    notify_every account 12 "Xcode'da Apple hesabınız çıkış yapmış; imza yenilenemez. $expiry_note Xcode > Ayarlar > Apple Accounts'ta hesabınıza tıklayıp Sign In… ile (hesap yoksa + ile) giriş yapın."
-fi
+(( account_state == 1 )) && echo "Xcode'da Apple hesabı yok. $expiry_note"
 
 if [[ "${1:-}" != "--force" && -n "$hours_left" ]] && (( hours_left > RENEW_BEFORE_HOURS )); then
     echo "İmza $(to_local "$expiry_epoch") tarihine kadar geçerli ($hours_left saat kaldı); yenileme gerekmiyor."
@@ -193,24 +198,25 @@ fi
 
 case "$status" in
 "$EXIT_NO_ACCOUNT")
-    # Yukarıda zaten uyarıldı.
+    # Yenileme zamanı geldi ama Apple yeni imza vermiyor; düzeltmek yalnızca kullanıcının elinde.
+    notify_every account 24 "İmza yenilenemedi: Xcode'da Apple hesabının oturumu kapanmış. $expiry_note Xcode > Ayarlar > Apple Accounts'ta hesabına tıklayıp Sign In… ile (hesap yoksa + ile) giriş yap; gerisini Mac kendisi yapar."
     ;;
 "$EXIT_IN_USE")
     echo "iPhone kullanımda; açık uygulamayı kapatmamak için bir sonraki denemeye bırakıldı."
     ;;
 "$EXIT_UNREACHABLE" | "$EXIT_MAC_BUSY")
-    # Telefon uykudayken ya da Mac'in ekranı kilitliyken sık olur; yalnızca süre azaldıysa ve 6 saatte bir uyar.
+    # Telefon uykudayken ya da Mac'in ekranı kilitliyken sık olur; yalnızca süre azaldıysa ve 12 saatte bir uyar.
     if [[ -z "$hours_left" ]] || (( hours_left < 24 )); then
         if (( status == EXIT_UNREACHABLE )); then
             reason="iPhone'a ulaşılamadı. $expiry_note iPhone'u Mac ile aynı Wi-Fi'de bırakın (kilitli olabilir) ya da kabloyla bağlayın."
         else
             reason="Mac'in imza anahtarına erişilemedi. $expiry_note Mac'in kilidini açık bırakın."
         fi
-        notify_every unreachable 6 "İmza yenilenemedi: $reason"
+        notify_every unreachable 12 "İmza yenilenemedi: $reason"
     fi
     ;;
 *)
-    notify_every build 6 "İmza yenilenemedi: derleme hatası. $expiry_note Ayrıntılar: $LOG"
+    notify_every build 24 "İmza yenilenemedi: derleme hatası. $expiry_note Ayrıntılar: $LOG"
     ;;
 esac
 echo "=== bitti ($status)"

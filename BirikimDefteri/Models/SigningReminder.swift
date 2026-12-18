@@ -1,16 +1,17 @@
 import Foundation
 import UserNotifications
 
-/// Ücretsiz Apple hesabıyla imza 7 gün geçerlidir; Mac'teki görev (`scripts/auto-install.sh`) süresi dolmadan yeniler.
-/// Yenileme gecikirse (çoğunlukla Xcode'daki Apple hesabı çıkış yaptığı için) imzanın dolmasına 72 saat kala bildirim
-/// gösterir ve Özet'te uyarır; düzeltmek için üç gün kalır.
+/// Ücretsiz Apple hesabıyla imza 7 gün geçerlidir; Mac'teki görev (`scripts/auto-install.sh`) süresi dolmadan yeniler
+/// ve yenileyemezse Mac'te bildirim gösterir. Uygulama yalnızca, yenileme gecikmişse (dolmasına 72 saatten az kalmışsa)
+/// Özet'te uyarır. Telefonda önceden zamanlanmış bildirim kullanılmaz: Mac yenilese de eski derlemenin kurduğu
+/// bildirim gelir ve yersiz uyarı olur.
 /// Bitiş tarihi uygulamanın kendi profilinden okunur (`embedded.mobileprovision`); simülatörde profil olmadığı için kapalıdır.
 @MainActor
 enum SigningReminder {
     static let identifier = "imza-suresi"
 
     /// Mac imzayı dolmasına 120 saat kala (`RENEW_BEFORE_HOURS`) yenilemeye başlar; gerçek yenilemeler 98–123 saat
-    /// kala oldu. 72 saatten az kaldıysa yenileme gecikmiş demektir: Özet uyarır, bildirim gelir.
+    /// kala oldu. 72 saatten az kaldıysa yenileme gecikmiş demektir ve Özet uyarır.
     /// `auto-install.sh`'deki süre kısalırsa bunun da altında kalmalı, yoksa her hafta yersiz uyarı çıkar.
     nonisolated static let warningLead: TimeInterval = 72 * 3600
 
@@ -53,31 +54,8 @@ enum SigningReminder {
         expiry.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "tr_TR")).weekday(.wide))
     }
 
-    /// Bekleyen uyarıyı bu derlemenin bitiş tarihine göre yeniden kurar. Uygulama her öne geldiğinde çağrılır;
-    /// Mac imzayı yenileyip uygulama açılınca eski uyarı silinir. Mac yeniledikten sonra uygulama hiç açılmadıysa
-    /// eski uyarı yine gelebilir; metni bu yüzden "uygulamayı açıp bakın" der.
-    static func refresh() async {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [identifier])
-        guard let expiry = expirationDate else { return }
-        let fireIn = expiry.timeIntervalSinceNow - warningLead
-        guard fireIn > 60 else { return }
-
-        var status = await center.notificationSettings().authorizationStatus
-        if status == .notDetermined {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound])
-            status = await center.notificationSettings().authorizationStatus
-        }
-        guard status == .authorized || status == .provisional else { return }
-
-        let content = UNMutableNotificationContent()
-        content.title = "Mac imzayı yenileyemedi"
-        content.body = "Birikim Defteri'nin imzası \(expiryText(expiry)) doluyor. Mac'te Xcode > Ayarlar > Apple Accounts'ta "
-            + "hesabınıza girin (Sign In…). Uygulamayı açın: Özet'te uyarı yoksa imza bu arada yenilenmiştir."
-        content.sound = .default
-        try? await center.add(UNNotificationRequest(
-            identifier: identifier, content: content,
-            trigger: UNTimeIntervalNotificationTrigger(timeInterval: fireIn, repeats: false)
-        ))
+    /// Önceki sürümlerin zamanladığı imza bildirimini siler. Uygulama her öne geldiğinde çağrılır.
+    static func refresh() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [identifier])
     }
 }
