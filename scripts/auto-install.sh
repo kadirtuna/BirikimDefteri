@@ -6,6 +6,10 @@
 #    (yükleme açık uygulamayı kapatır). iPhone uykudayken Wi-Fi'den yanıt vermeyebilir; saatlik deneme bu yüzden.
 # 3. Yalnızca yenileme zamanı gelip yenileme yapılamadığında bildirim gösterir (ör. Xcode'daki Apple hesabının
 #    oturumu kapanmış); sebebini ve ne yapılacağını söyler, aynı uyarıyı günde en çok bir kez tekrarlar.
+# 4. Xcode'un bilinen bir hatasına karşı: xcodebuild, hesabın anahtarını o an okuyamazsa Apple hesabını Xcode'un
+#    listesinden siliyor (bildirilen tetikleyici Mac'in ekranının kilitli olması). Bu yüzden derleme yalnızca Mac'in
+#    ekranı açıkken yapılır; hesap yine de silinirse liste install.sh'nin aldığı kopyadan geri yazılıp bir kez daha
+#    denenir. Kayıtta her çalışmada Mac ekranının durumu yazar.
 # Her şey yolundaysa hiçbir bildirim göstermez; sorun sonradan çözülürse bunu bir kez haber verir.
 # iPhone kabloyla bağlı ya da Mac ile aynı ağda olmalı.
 #
@@ -22,12 +26,16 @@ ROOT="$(pwd)"
 source scripts/lib.sh
 LABEL="com.kadirtuna.birikimdefteri.autoinstall"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
-LOG_DIR="$HOME/Library/Logs/BirikimDefteri"
+LOG_DIR="${LOG_DIR:-$HOME/Library/Logs/BirikimDefteri}"
 LOG="$LOG_DIR/auto-install.log"
 STATE="build/installed-profile-expiry"
 RENEW_BEFORE_HOURS=120     # 5 gün: Mac'in açık, iPhone'un aynı Wi-Fi'de olduğu bir saate denk gelme şansı yüksek
 QUIET_INSTALL_HOURS=48     # bundan fazla süre varken yalnızca iPhone kilitliyken (kullanılmıyorken) yükle
-NOTIFY_STATE="build/notified"
+NOTIFY_STATE="${NOTIFY_STATE:-build/notified}"
+INSTALL_CMD="${INSTALL_CMD:-./scripts/install.sh}"   # testler sahte bir yükleyiciyle değiştirir
+# Xcode hesabı derleme sırasında silindi ama liste o an geri yazılamadı (Xcode açıktı); sonraki denemede yazılır.
+ACCOUNT_DROPPED="${ACCOUNT_DROPPED:-build/xcode-account-dropped}"
+EXIT_MAC_LOCKED=7          # Mac'in ekranı kilitli; derleme ekran açıkken yapılacak
 BUNDLE_ID="com.kadirtuna.birikimdefteri"
 ICLOUD="$HOME/Library/Mobile Documents/com~apple~CloudDocs"
 if [[ -d "$ICLOUD" ]]; then
@@ -105,7 +113,7 @@ esac
 
 mkdir -p "$LOG_DIR"
 exec > >(tee -a "$LOG") 2>&1
-echo "=== $(date '+%d.%m.%Y %H:%M:%S') kontrol"
+echo "=== $(date '+%d.%m.%Y %H:%M:%S') kontrol (Mac ekranı: $(mac_screen_text))"
 
 # Telefondaki yedeklerden Mac'te olmayanları kopyalar, en eski fazlalıkları siler.
 pull_backups() {
@@ -170,6 +178,8 @@ fi
 account_state=0
 xcode_account_state || account_state=$?
 (( account_state == 1 )) && echo "Xcode'da Apple hesabı yok. $expiry_note"
+# Hesap listede: bekleyen bir geri yükleme kalmadı (kullanıcının sonradan kendisi sildiği hesap geri yazılmasın).
+(( account_state == 0 )) && rm -f "$ACCOUNT_DROPPED"
 
 if [[ "${1:-}" != "--force" && -n "$hours_left" ]] && (( hours_left > RENEW_BEFORE_HOURS )); then
     echo "İmza $(to_local "$expiry_epoch") tarihine kadar geçerli ($hours_left saat kaldı); yenileme gerekmiyor."
@@ -177,11 +187,67 @@ if [[ "${1:-}" != "--force" && -n "$hours_left" ]] && (( hours_left > RENEW_BEFO
     exit 0
 fi
 
+# Ekran kilitliyken derlenirse xcodebuild Xcode'daki hesabı silebiliyor. Hesap zaten yoksa install.sh derlemeden
+# durur; o zaman beklemeye gerek yok, kullanıcıya giriş yapması söylenir. Ekranın durumu okunamazsa derlenir.
+screen_state=0
+mac_screen_state || screen_state=$?
+if (( screen_state == 0 )) && { (( account_state != 1 )) || [[ -f "$ACCOUNT_DROPPED" ]]; }; then
+    echo "Mac'in ekranı kilitli; Xcode hesabı silinmesin diye yenileme ekran açıkken yapılacak."
+    if [[ -z "$hours_left" ]] || (( hours_left < 24 )); then
+        notify_every unreachable 12 "İmza yenilenemedi: Mac'in ekranı kilitli. $expiry_note Mac'in kilidini aç; gerisini Mac kendisi yapar."
+    fi
+    echo "=== bitti ($EXIT_MAC_LOCKED)"
+    exit "$EXIT_MAC_LOCKED"
+fi
+
+restored=0
+if (( account_state != 0 )) && [[ -f "$ACCOUNT_DROPPED" ]]; then
+    restore_status=0
+    restore_account_backup || restore_status=$?
+    if (( restore_status == 0 )); then
+        rm -f "$ACCOUNT_DROPPED"
+        account_state=0
+        restored=1
+        echo "Xcode'un sildiği hesap yedekten geri yüklendi."
+    elif (( restore_status == 3 )); then
+        echo "Xcode hâlâ açık; silinen hesap Xcode kapanınca geri yüklenecek."
+    else
+        rm -f "$ACCOUNT_DROPPED"   # geri yükleme mümkün değil; kullanıcıdan giriş istenir
+    fi
+fi
+
 only_when_locked=1
 [[ "${1:-}" == "--force" || -z "$hours_left" ]] && only_when_locked=0
 [[ -n "$hours_left" ]] && (( hours_left <= QUIET_INSTALL_HOURS )) && only_when_locked=0
-ONLY_WHEN_LOCKED="$only_when_locked" SKIP_LAUNCH=1 ./scripts/install.sh
+run_install() { ONLY_WHEN_LOCKED="$only_when_locked" SKIP_LAUNCH=1 "$INSTALL_CMD"; }
+run_install
 status=$?
+# Derleme başında hesap vardı ama xcodebuild "No Accounts" dedi.
+if (( status == EXIT_NO_ACCOUNT && account_state == 0 )); then
+    now_state=0
+    xcode_account_state || now_state=$?
+    if (( now_state == 0 )); then
+        echo "Hesap Xcode'un listesinde duruyor ama Apple oturumu kabul etmedi; Xcode'da yeniden giriş gerekiyor."
+    elif (( restored )); then
+        echo "Xcode, geri yüklenen hesabı da derleme sırasında sildi; Xcode'da yeniden giriş gerekiyor."
+    else
+        echo "Xcode, derleme sırasında Apple hesabını listesinden sildi (Mac ekranı: $(mac_screen_text))."
+        restore_status=0
+        restore_account_backup || restore_status=$?
+        if (( restore_status == 0 )); then
+            restored=1
+            echo "Hesap yedekten geri yüklendi; yeniden deneniyor."
+            run_install
+            status=$?
+            (( status == EXIT_NO_ACCOUNT )) && echo "Geri yüklenen hesap da kullanılamadı; Xcode'da yeniden giriş gerekiyor."
+        elif (( restore_status == 3 )); then
+            touch "$ACCOUNT_DROPPED"
+            echo "Xcode açık olduğu için hesap şimdi geri yüklenemedi; Xcode kapanınca bir sonraki denemede yüklenecek."
+        else
+            echo "Hesap yedekten geri yüklenemedi (yedek yok ya da yazılamadı); Xcode'da yeniden giriş gerekiyor."
+        fi
+    fi
+fi
 if (( status == 0 )); then
     new_epoch="$(to_epoch "$(cat "$STATE" 2>/dev/null)")"
     echo "İmza yenilendi; yeni geçerlilik: $(to_local "${new_epoch:-$(date +%s)}")"
@@ -191,15 +257,20 @@ if (( status == 0 )); then
     if (( warned )); then
         notify "İmza yenilendi, sorun çözüldü. Yeni geçerlilik: $(to_local "${new_epoch:-$(date +%s)}")"
     fi
-    rm -f "$NOTIFY_STATE/account" "$NOTIFY_STATE/unreachable" "$NOTIFY_STATE/build"
+    rm -f "$NOTIFY_STATE/account" "$NOTIFY_STATE/unreachable" "$NOTIFY_STATE/build" "$ACCOUNT_DROPPED"
     echo "=== bitti (0)"
     exit 0
 fi
 
 case "$status" in
 "$EXIT_NO_ACCOUNT")
-    # Yenileme zamanı geldi ama Apple yeni imza vermiyor; düzeltmek yalnızca kullanıcının elinde.
-    notify_every account 24 "İmza yenilenemedi: Xcode'da Apple hesabının oturumu kapanmış. $expiry_note Xcode > Ayarlar > Apple Accounts'ta hesabına tıklayıp Sign In… ile (hesap yoksa + ile) giriş yap; gerisini Mac kendisi yapar."
+    # Yenileme zamanı geldi ama Apple yeni imza vermiyor. Hesap Xcode açıkken silindiyse Xcode'dan çıkmak yeter;
+    # yoksa düzeltmek (yeniden giriş) yalnızca kullanıcının elinde.
+    if [[ -f "$ACCOUNT_DROPPED" ]]; then
+        notify_every account 24 "İmza yenilenemedi: Xcode açıkken Apple hesabı Xcode'un listesinden silindi. $expiry_note Xcode'dan Cmd+Q ile çık; Mac hesabı geri yükleyip imzayı kendisi yeniler."
+    else
+        notify_every account 24 "İmza yenilenemedi: Xcode'da Apple hesabının oturumu kapanmış. $expiry_note Xcode > Ayarlar > Apple Accounts'ta hesabına tıklayıp Sign In… ile (hesap yoksa + ile) giriş yap; gerisini Mac kendisi yapar."
+    fi
     ;;
 "$EXIT_IN_USE")
     echo "iPhone kullanımda; açık uygulamayı kapatmamak için bir sonraki denemeye bırakıldı."

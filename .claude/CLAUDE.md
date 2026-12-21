@@ -73,7 +73,7 @@ Debug derlemede açılış argümanları: `-demoData` (örnek veri, verinin yeri
   (Siri ve Kısayollar: "Birikim Defteri ile alım ekle"), `WidgetPreview` (Debug).
 - `BirikimDefteriWidget/`: "Kurum fiyatları" widget'ı; `Core/` dosyalarını ve logo kataloğunu uygulamayla paylaşır
   (`project.pbxproj` içindeki file-system-synchronized exception set'ler).
-- `scripts/`: `install.sh`, `auto-install.sh`, `lib.sh` (ortak; Xcode hesap kontrolü, çıkış kodları 3/4),
+- `scripts/`: `install.sh`, `auto-install.sh`, `lib.sh` (ortak; Xcode hesap kontrolü, hesap listesi yedeği, Mac ekran kilidi, çıkış kodları),
   `fetch-logos.py` + `normalize-logo.swift`, `app-icon.swift` (simge ve koyu/renkli sürümleri).
 - `docs/`: GitHub Pages'teki web sürümü (derleme adımı yok): `index.html`, `app/format.js` (tr_TR), `app/calc.js`
   (`PortfolioCalculator`'ın JS karşılığı), `app/store.js` (Firebase JS SDK, canlı dinleme), `app/actions.js` (yazımlar ve
@@ -105,12 +105,27 @@ Debug derlemede açılış argümanları: `-demoData` (örnek veri, verinin yeri
   İmza yenileme (`auto-install.sh`, saatte bir, Mac uyanıkken): son 5 günde dener; derleme genel iOS hedefiyle
   (telefonu beklemez), yükleme kilitli iPhone'a da yapılır; 48 saatten fazla süre varken yalnızca iPhone kilitliyken
   yükler (`ONLY_WHEN_LOCKED`, çıkış 5). Çıkış kodları: 3 hesap yok, 4 ulaşılamadı, 5 kullanımda, 6 imza anahtarına o an
-  erişilemedi (`errSecInternalComponent`, Mac ekranı kilitliyken). Bildirim yalnızca yenileme zamanı gelip yenileme
+  erişilemedi (`errSecInternalComponent`, Mac ekranı kilitliyken), 7 Mac ekranı kilitli, derlenmedi (yalnızca auto-install). Bildirim yalnızca yenileme zamanı gelip yenileme
   yapılamazsa, Mac'te ve günde en çok bir kez; yedek uyarısı yalnızca yedekler 7 gün okunamazsa (`build/last-backup-check`).
   Uygulama kendi profilinden bitiş tarihini okur (`SigningReminder`): 72 saatten az kaldıysa yenileme gecikmiş sayılır
   (gerçek yenilemeler 98–123 saat kala oldu) ve yalnızca Özet'te uyarır; `RENEW_BEFORE_HOURS` değişirse gözden geçir.
   Telefonda zamanlanmış imza bildirimi yok: Mac yeniledikten sonra eski derlemenin bildirimi yersiz geliyordu.
-  Xcode'un Apple hesabı oturumu 16 ve 7,5 gün sonra düştü (29.11, 14.12); düşüş bir derleme denemesinde fark ediliyor.
+  Xcode'un Apple hesabı 29.11 ve 14.12'de düştü. Sebep bizim derlememiz: iki seferde de çalışma başında hesap
+  vardı, `xcodebuild` "No Accounts" dedi ve Xcode ayarları o an boş listeyle yazıldı. Xcode'un bilinen hatası
+  (Apple forumu 772849, FB25701993): anahtar zincirinden hesap anahtarı okunamazsa (bildirilen tetikleyici: Mac ekranı
+  kilitli, -25308) hesabı listeden siler, anahtar kalır. Önlem: `auto-install.sh` ekran kilitliyken derlemez (çıkış 7;
+  `mac_screen_state`, `ioreg` IOConsoleUsers `CGSSessionScreenIsLocked`); `install.sh` listeyi
+  `build/xcode-accounts-backup.plist`'e yedekler (Apple kimliği içerir, 600, git dışı); derleme listeyi gerçekten
+  boşalttıysa liste `defaults write` ile yalnızca o anahtar geri yazılıp bir kez daha denenir. Xcode açıksa
+  (`restore_account_backup` 3 döner) `build/xcode-account-dropped` işaretiyle Xcode kapanınca; bu arada günde bir
+  "Xcode'dan Cmd+Q ile çık" bildirimi. İşaret, bir çalışma hesabı listede bulunca ya da geri yükleme imkânsızsa
+  silinir (kullanıcının kendi sildiği hesap geri yazılmaz). `defaults import` kullanma:
+  bütün Xcode ayarlarını siler.
+  Kilit okuması bu Mac'te doğrulandı (21.12: kilitliyken `CGSSessionScreenIsLocked: True`, açıkken anahtar yok).
+  Ekran kilidinin gerçek tetikleyici olduğu ve geri yazılan listeyi xcodebuild'in kabul ettiği henüz doğrulanmadı;
+  kayıttaki "Mac ekranı" satırlarına ve bir sonraki düşüşe bak. Testler `XCODE_PREFS`, `XCODE_PROCESS`, `ACCOUNT_BACKUP`,
+  `ACCOUNT_DROPPED`, `LOG_DIR`, `NOTIFY_STATE`, `INSTALL_CMD` ile gerçek Xcode ayarlarına dokunmadan çalışır;
+  `osascript`'i de PATH'te sahte bir betikle değiştir (başarı yolu bildirimi sınırsız gösterir).
   İmza dolunca Apple takımın cihaz listesini boşaltabiliyor ("has no devices"); `install.sh` o zaman cihaz hedefiyle
   `-allowProvisioningDeviceRegistration` derler (iPhone'un kilidi açık olmalı).
   Xcode Apple Accounts'ta hesap listede görünüp "Sign In…" düğmesi taşıyabilir: oturum düşmüştür, `xcode_account_state`

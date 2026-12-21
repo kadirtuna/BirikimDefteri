@@ -40,6 +40,8 @@ mkdir -p build
 account_state=0
 xcode_account_state || account_state=$?
 (( account_state != 1 )) || fail_with "$EXIT_NO_ACCOUNT" "$NO_ACCOUNT_HELP"
+# xcodebuild hesabı listeden silerse (bilinen Xcode hatası) auto-install.sh listeyi bu kopyadan geri yazar.
+save_account_backup || true
 
 # 1. Cihaz
 step "Bağlı iPhone aranıyor"
@@ -148,6 +150,7 @@ profile_has_device() {
     [[ "$profile" == *"<string>$DEVICE_UDID</string>"* ]]
 }
 step "Derleniyor ($CONFIGURATION)"
+echo "  Mac ekranı: $(mac_screen_text)"
 team_has_devices=1
 build "generic/platform=iOS" || team_has_devices=0
 if (( ! team_has_devices )) || ! profile_has_device; then
